@@ -9,6 +9,7 @@ import com.github.juliarn.npclib.api.protocol.enums.EntityAnimation;
 import com.github.juliarn.npclib.api.protocol.enums.ItemSlot;
 import com.github.juliarn.npclib.bukkit.BukkitPlatform;
 import com.github.juliarn.npclib.bukkit.BukkitWorldAccessor;
+import com.github.juliarn.npclib.bukkit.protocol.BukkitProtocolAdapter;
 import com.github.juliarn.npclib.bukkit.util.BukkitPlatformUtil;
 import com.github.juliarn.npclib.common.CommonNpcTracker;
 import com.github.juliarn.npclib.common.npc.CommonNpcBuilder;
@@ -35,6 +36,8 @@ public class NPCUtil {
             .debug(true)
             .worldAccessor(BukkitWorldAccessor.nameBasedAccessor())
             .npcTracker(CommonNpcTracker.newNpcTracker())
+            // npc-lib only checks if ProtocolLib is installed, fall back to PacketEvents if it failed to enable (e.g. unsupported version).
+            .packetFactory(Bukkit.getPluginManager().isPluginEnabled("ProtocolLib") ? BukkitProtocolAdapter.protocolLib() : BukkitProtocolAdapter.packetEvents())
             .build();
 
     public static Npc createNPC(String name, Location loc, Location lookat, ItemStack item, Player player) {

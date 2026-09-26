@@ -10,7 +10,13 @@ public class ServerInfo {
     public static int versionId;
 
     public static String getMcVersion() {
-        return Bukkit.getVersion().split("MC:")[1].replaceAll(" ", "").replaceAll("\\)", "");
+        String version = Bukkit.getVersion();
+        if (version.contains("MC:")) {
+            return version.split("MC:")[1].replaceAll(" ", "").replaceAll("\\)", "");
+        }
+
+        // Fallback, getBukkitVersion() looks like "26.1.2-R0.1-SNAPSHOT".
+        return Bukkit.getBukkitVersion().split("-")[0];
     }
 
     public static void checkForServerSoftware() {
@@ -38,18 +44,30 @@ public class ServerInfo {
         return Bukkit.getVersion();
     }
 
+    /**
+     * Returns the minor version for legacy versions (1.8.8 -> 8, 1.21.11 -> 21).
+     * Since Minecraft switched to year based versions (26.1, 26.2, ...) the major version is returned instead
+     * (26.2 -> 26), which is always higher than any legacy id so existing checks like aboveOrEqual(21) still work.
+     */
     public static int getVersionId() {
         if (versionId == 0) {
             String[] split = getMcVersion().split("\\.");
-            String version = split[1];
-            if (version.split("\\.").length > 1) {
-                version = version.split("\\.")[0];
-            }
+            int major = parseLeadingInt(split[0]);
 
-            versionId = Integer.parseInt(version);
+            versionId = major == 1 && split.length > 1 ? parseLeadingInt(split[1]) : major;
         }
 
         return versionId;
+    }
+
+    // Handles suffixes like "26.1-pre1" or "26.1-rc-1".
+    private static int parseLeadingInt(String value) {
+        int end = 0;
+        while (end < value.length() && Character.isDigit(value.charAt(end))) {
+            end++;
+        }
+
+        return end == 0 ? 0 : Integer.parseInt(value.substring(0, end));
     }
 
     public static boolean supportOldPackets() {

@@ -162,6 +162,15 @@ public class Changelog {
                         }
                 ));
 
+        inv.setItem(23,
+                SetItems.buildItem("§2Version » §c4.5.32", XMaterial.PAPER,
+                        new String[]{
+                                Data.changelogAdd + "Added 26.1-26.2 support",
+                                Data.changelogChange + "Fixed version detection for year based versions",
+                                Data.changelogChange + "Fixed NPC Trolls without ProtocolLib"
+                        }
+                ));
+
         inv.setItem(53, SetItems.buildItem("§3Credits", XMaterial.WRITABLE_BOOK));
 
         p.openInventory(inv);
