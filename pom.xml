@@ -249,6 +249,14 @@
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
             </resource>
+            <!-- English is part of the jar, the other languages are downloaded when they are selected. -->
+            <resource>
+                <directory>languages</directory>
+                <targetPath>languages</targetPath>
+                <includes>
+                    <include>en_us.yml</include>
+                </includes>
+            </resource>
         </resources>
     </build>
 
