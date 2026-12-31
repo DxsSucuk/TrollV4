@@ -81,7 +81,7 @@ public class TrollV4 extends JavaPlugin {
         }
 
         Config.init();
-        LanguageService.downloadLanguages();
+        LanguageService.prepareLanguages();
         Items.loadAll();
 
         try {

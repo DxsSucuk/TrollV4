@@ -2,6 +2,7 @@ package de.presti.trollv4.config.language;
 
 import de.presti.trollv4.api.RequestUtility;
 import de.presti.trollv4.config.Config;
+import de.presti.trollv4.main.TrollV4;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.IOUtils;
@@ -10,11 +11,11 @@ import org.bukkit.entity.Player;
 
 import javax.annotation.Nullable;
 import java.io.File;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.Objects;
 
@@ -23,6 +24,16 @@ import java.util.Objects;
  */
 @Slf4j
 public class LanguageService {
+
+    /**
+     * The Language that is part of the Plugin itself, so there is always one that works without a connection.
+     */
+    private static final String BUNDLED_LOCALE = "en_us";
+
+    /**
+     * Where the other Languages are downloaded from.
+     */
+    private static final String DOWNLOAD_URL = "https://raw.githubusercontent.com/DxsSucuk/TrollV4/master/languages/";
 
     /**
      * A Hashmap containing the locale as key and the YamlConfiguration as value.
@@ -54,9 +65,10 @@ public class LanguageService {
     }
 
     /**
-     * Called to download every Language file from the GitHub Repository.
+     * Called to make sure the needed Language files exist and are up to date, and to load them.
+     * English comes with the Plugin, any other Language is only downloaded if it is the one selected in the config.
      */
-    public static void downloadLanguages() {
+    public static void prepareLanguages() {
         File languagePath = getLanguagePath().toFile();
         if (!languagePath.exists()) {
             if (languagePath.mkdirs()) {
@@ -66,64 +78,72 @@ public class LanguageService {
             }
         }
 
+        try (InputStream inputStream = TrollV4.getInstance().getResource("languages/" + BUNDLED_LOCALE + ".yml")) {
+            saveLanguage(BUNDLED_LOCALE, IOUtils.toByteArray(Objects.requireNonNull(inputStream)));
+        } catch (Exception e) {
+            log.error("Couldn't read the bundled language file!", e);
+        }
+
+        String locale = getLocale();
+        if (!locale.equals(BUNDLED_LOCALE)) downloadLanguage(locale);
+
+        initializeLanguages();
+    }
+
+    /**
+     * Called to download a single Language file from the GitHub Repository.
+     *
+     * @param locale The locale of the Language.
+     */
+    private static void downloadLanguage(@NonNull String locale) {
+        // The locale is read from the config and used in a path and a URL.
+        if (!locale.matches("[a-z0-9_-]+")) {
+            log.error("{} is not a valid language, using {} instead!", locale, BUNDLED_LOCALE);
+            return;
+        }
+
+        byte[] content = RequestUtility.getBytes(DOWNLOAD_URL + locale + ".yml");
+
+        // Empty if the request failed or if there is no such Language, for example because it is a custom one.
+        if (content.length == 0) {
+            if (!Files.exists(getLanguagePath().resolve(locale + ".yml"))) {
+                log.warn("Couldn't download the language {}, using {} instead!", locale, BUNDLED_LOCALE);
+            }
+            return;
+        }
+
+        saveLanguage(locale, content);
+    }
+
+    /**
+     * Called to write a Language file, unless the existing one is already up to date.
+     *
+     * @param locale  The locale of the Language.
+     * @param content The content of the Language file.
+     */
+    private static void saveLanguage(@NonNull String locale, byte[] content) {
+        Path languageFile = getLanguagePath().resolve(locale + ".yml");
+
         try {
-            RequestUtility.getJSON("https://api.github.com/repos/DxsSucuk/Trollv4/contents/languages").getAsJsonArray().forEach(jsonElement -> {
-                String language = jsonElement.getAsJsonObject().get("name").getAsString().replace(".yml", "");
-                String download = jsonElement.getAsJsonObject().get("download_url").getAsString();
+            if (Files.exists(languageFile)) {
+                StringReader stringReader = new StringReader(new String(content, StandardCharsets.UTF_8));
+                Language newLanguage = new Language(YamlConfiguration.loadConfiguration(stringReader));
+                Language oldLanguage = new Language(YamlConfiguration.loadConfiguration(languageFile.toFile()));
 
-                Path languageFile = new File(getLanguagePath().toFile(), language + ".yml").toPath();
-
-                if (!languageFile.toAbsolutePath().startsWith(languagePath.toPath().toAbsolutePath())) {
-                    log.info("Ignoring Language download, since Path Traversal has been detected!");
+                if (!oldLanguage.compareVersion(newLanguage)) {
+                    log.info("Language file {} is up to date!", locale);
                     return;
                 }
 
-                log.info("Downloading Language: {}", language);
+                log.info("Language file {} is outdated! Will update!", locale);
+            }
 
-                byte[] contentByte = RequestUtility.getBytes(download);
-
-                if (contentByte == null) return;
-
-                try {
-                    String content = IOUtils.toString(contentByte, StandardCharsets.UTF_8.toString());
-
-                    if (Files.exists(languageFile)) {
-                        StringReader stringReader = new StringReader(content);
-
-                        log.info("Version comparing: {}!", language);
-                        YamlConfiguration newLanguageYaml = YamlConfiguration.loadConfiguration(stringReader);
-                        Language newLanguage = new Language(newLanguageYaml);
-                        Language oldLanguage = new Language(YamlConfiguration.loadConfiguration(languageFile.toFile()));
-                        if (oldLanguage.compareVersion(newLanguage)) {
-                            log.info("Language file {} is outdated! Will update!", language);
-                            if (!languageFile.toFile().delete()) {
-                                log.info("Failed to delete old Language file {}!", language);
-                            }
-
-                            // Not using YamlConfiguration#save, since that method breaks the whole file somehow? Unsure why?
-                            Files.write(languageFile, content.getBytes(StandardCharsets.UTF_8), StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW);
-
-                            log.info("Updated Language file {}!", language);
-
-                            if (languageResources.remove(oldLanguage.getLocale()) != null) {
-                                log.info("Removed old Language of {} from memory!", oldLanguage.getLocale());
-                            }
-                        } else {
-                            log.info("Language file {} is up to date!", language);
-                        }
-                    } else {
-                        Files.write(languageFile, content.getBytes(StandardCharsets.UTF_8), StandardOpenOption.WRITE, StandardOpenOption.CREATE);
-                        log.info("Downloaded Language: {}", language);
-                    }
-                } catch (Exception e) {
-                    log.error("Couldn't write the language file {}!", language, e);
-                }
-            });
-        } catch (Exception exception) {
-            log.error("An error occurred while downloading the language files!", exception);
+            // Not using YamlConfiguration#save, since that method breaks the whole file somehow? Unsure why?
+            Files.write(languageFile, content);
+            log.info("Saved Language file {}!", locale);
+        } catch (Exception e) {
+            log.error("Couldn't write the language file {}!", locale, e);
         }
-
-        initializeLanguages();
     }
 
     /**
@@ -226,7 +246,7 @@ public class LanguageService {
      * @return the Locale that should be used.
      */
     public static String getLocale() {
-        return Config.getConfig().getString("Language").toLowerCase();
+        return Config.getConfig().getString("Language", BUNDLED_LOCALE).toLowerCase();
     }
 
     /**
